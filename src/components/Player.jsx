@@ -185,6 +185,10 @@ export default function Player({
   const currentTrack = queue[index]
   const currentTitle = yt?.nowTitle || trackName(currentTrack, titles) || 'Chưa chọn bài hát'
   const selectTab = (next) => { setTab(next); onTabChange?.(next) }
+  const playLibraryTrack = (track) => {
+    onPlayRecent?.(track)
+    selectTab('now')
+  }
   if (!active) return <div id="yt-frame" className="player__deferred-frame" aria-hidden="true" />
 
   return (
@@ -386,13 +390,19 @@ export default function Player({
                       {expanded === p.id && (
                         <ul className="pl-tracks">
                           {p.tracks.length === 0 && <li className="pl-track pl-track--empty">Playlist trống.</li>}
-                          {sortedPlaylistTracks(p.tracks).map(({ track: t, sourceIndex: i }, displayIndex) => (
-                            <li key={t.recordId || `${t.videoId || t.playlistId}-${i}`} className="pl-track">
+                          {sortedPlaylistTracks(p.tracks).map(({ track: t, sourceIndex: i }, displayIndex) => {
+                            const isCurrent = currentTrack && sameTrack(t, currentTrack)
+                            const title = trackName(t, titles) || (t.kind === 'playlist' ? 'Playlist' : 'Video')
+                            return (
+                            <li key={t.recordId || `${t.videoId || t.playlistId}-${i}`}
+                              className={`pl-track ${isCurrent ? 'is-current' : ''}`} aria-current={isCurrent ? 'true' : undefined}>
                               <span className="recent__rank pl-track__rank">{String(displayIndex + 1).padStart(2, '0')}</span>
-                              {t.kind === 'playlist'
-                                ? <span className="queue__thumb queue__thumb--list pl-track__thumb">≡</span>
-                                : <img className="queue__thumb pl-track__thumb" src={videoThumb(t.videoId, 'default')} alt="" loading="lazy" />}
-                              <span className="pl-track__name">{trackName(t, titles) || (t.kind === 'playlist' ? 'Playlist' : 'Video')}</span>
+                              <button type="button" className="pl-track__play" onClick={() => playLibraryTrack(t)} aria-label={`Phát ${title}`}>
+                                {t.kind === 'playlist'
+                                  ? <span className="queue__thumb queue__thumb--list pl-track__thumb">≡</span>
+                                  : <img className="queue__thumb pl-track__thumb" src={videoThumb(t.videoId, 'default')} alt="" loading="lazy" />}
+                                <span className="pl-track__name">{title}</span>
+                              </button>
                               {admin && <button className={`queue__default ${sameTrack(t, defaultTrack) ? 'is-on' : ''}`}
                                 onClick={() => sameTrack(t, defaultTrack) ? onClearDefaultTrack() : onSetDefaultTrack(t)}
                                 title={sameTrack(t, defaultTrack) ? 'Bỏ bài hát mặc định khi mở trang' : 'Đặt làm bài hát mặc định khi mở trang'}
@@ -413,7 +423,8 @@ export default function Player({
                                 <button className="queue__remove" onClick={() => actions.schedule({ message: 'Bài hát sẽ được xóa khỏi playlist', action: () => onRemoveFromPlaylist(p.id, i) })} title="Xoá khỏi playlist" aria-label="Xóa bài khỏi playlist"><IconTrash /></button>
                               )}
                             </li>
-                          ))}
+                            )
+                          })}
                         </ul>
                       )}
                     </li>

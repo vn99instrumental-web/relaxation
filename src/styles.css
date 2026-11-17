@@ -583,8 +583,12 @@ input, textarea { font-family: inherit; }
 .pl-tracks { list-style: none; margin: 2px 0 6px; padding: 0 4px 0 12px; display: flex; flex-direction: column; gap: 2px; }
 .pl-track { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 7px; }
 .pl-track:hover { background: var(--surface); }
+.pl-track.is-current { background: color-mix(in srgb, var(--sel) 72%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--gold-soft) 72%, transparent); }
 .pl-track__rank { width: 22px; flex: 0 0 22px; text-align: center; }
 .pl-track__thumb { width: 38px; height: 27px; }
+.pl-track__play { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; }
+.pl-track__play:hover .pl-track__name, .pl-track__play:focus-visible .pl-track__name { color: var(--gold-soft); }
+.pl-track__play:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 2px; }
 .pl-track__name { flex: 1; min-width: 0; font-size: 0.72rem; line-height: 1.35; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
 .pl-track .queue__default { width: 25px; height: 25px; flex-basis: 25px; font-size: .86rem; }
 .pl-track--empty { color: var(--ink-dim); font-style: italic; font-size: 0.75rem; }
