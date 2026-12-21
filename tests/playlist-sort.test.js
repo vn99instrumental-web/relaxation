@@ -26,3 +26,15 @@ test('previous and next navigation follows visible order and wraps around', () =
   assert.equal(adjacentQueueIndex(tracks, order.at(-1), 'next', 'latest'), order[0])
   assert.equal(adjacentQueueIndex(tracks, order[0], 'next', 'latest'), order[1])
 })
+
+test('repeat off keeps playing until the last track of the visible order', async () => {
+  const { isLastInQueueOrder } = await import('../src/lib/playlistSort.js')
+  const order = queueIndexesBySort(tracks, 'latest')
+  assert.equal(isLastInQueueOrder(tracks, order[0], 'latest'), false)
+  assert.equal(isLastInQueueOrder(tracks, order[1], 'latest'), false)
+  assert.equal(isLastInQueueOrder(tracks, order.at(-1), 'latest'), true)
+  assert.equal(isLastInQueueOrder([], 0, 'latest'), true)
+  const nameOrder = queueIndexesBySort(tracks, 'name')
+  assert.equal(isLastInQueueOrder(tracks, nameOrder.at(-1), 'name'), true)
+  assert.equal(isLastInQueueOrder(tracks, nameOrder[0], 'name'), false)
+})

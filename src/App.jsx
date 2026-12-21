@@ -24,7 +24,7 @@ import { playlistNameForTrack } from './lib/trackPlaylist'
 import { getTaglineContext, pickTagline } from './lib/taglines'
 import { SUPABASE_DEFAULTS } from './lib/supabaseDefaults'
 import { applyVideoTitles, collectPlaylistVideoIds } from './lib/playlistTitleSync'
-import { adjacentQueueIndex, queueIndexesBySort, sortTracksNewest, trackAddedTime } from './lib/playlistSort'
+import { adjacentQueueIndex, isLastInQueueOrder, queueIndexesBySort, sortTracksNewest, trackAddedTime } from './lib/playlistSort'
 import { clearLockScreenActions, registerLockScreenActions } from './lib/mediaSession'
 import { isPhoneLikeDevice } from './lib/device'
 
@@ -835,8 +835,13 @@ export default function App() {
       onNext()
       return
     }
+    // Tắt lặp: phát tiếp bài kế theo thứ tự đang hiển thị, hết danh sách mới dừng.
+    if (!isLastInQueueOrder(queueRef.current, indexRef.current, queueSort, queueRandomSeed)) {
+      onNext()
+      return
+    }
     yt.stop()
-  }, [currentQueueTrack, onNext, repeatMode, yt])
+  }, [currentQueueTrack, onNext, repeatMode, yt, queueSort, queueRandomSeed])
   useEffect(() => { yt.setOnEnded(onEnded) }, [yt, onEnded])
   useEffect(() => { yt.setOnError(onPlaybackError) }, [yt, onPlaybackError])
   useEffect(() => { if (yt.ready) yt.setVolume(ytVolume) }, [ytVolume, yt.ready, yt])

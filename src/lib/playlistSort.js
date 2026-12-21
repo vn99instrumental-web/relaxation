@@ -37,3 +37,12 @@ function seededTrackRank({ track, queueIndex }, seed) {
   for (let index = 0; index < identity.length; index += 1) { hash ^= identity.charCodeAt(index); hash = Math.imul(hash, 16777619) }
   return hash >>> 0
 }
+
+// Bài đang phát có phải bài cuối theo thứ tự đang hiển thị không. Dùng khi hết
+// bài ở chế độ "tắt lặp": còn bài phía sau thì phát tiếp, hết danh sách mới dừng.
+export function isLastInQueueOrder(tracks, currentIndex, mode = 'latest', randomSeed = 0) {
+  const visibleOrder = queueIndexesBySort(tracks, mode, randomSeed)
+  if (!visibleOrder.length) return true
+  const position = visibleOrder.indexOf(currentIndex)
+  return position < 0 || position === visibleOrder.length - 1
+}
