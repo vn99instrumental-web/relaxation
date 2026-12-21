@@ -25,6 +25,7 @@ import { getTaglineContext, pickTagline } from './lib/taglines'
 import { SUPABASE_DEFAULTS } from './lib/supabaseDefaults'
 import { applyVideoTitles, collectPlaylistVideoIds } from './lib/playlistTitleSync'
 import { adjacentQueueIndex, isLastInQueueOrder, queueIndexesBySort, sortTracksNewest, trackAddedTime } from './lib/playlistSort'
+import { buildPlaybackSequence } from './lib/playbackSequence'
 import { clearLockScreenActions, registerLockScreenActions } from './lib/mediaSession'
 import { isPhoneLikeDevice } from './lib/device'
 
@@ -843,6 +844,26 @@ export default function App() {
     yt.stop()
   }, [currentQueueTrack, onNext, repeatMode, yt, queueSort, queueRandomSeed])
   useEffect(() => { yt.setOnEnded(onEnded) }, [yt, onEnded])
+
+  // Chuỗi phát cho YouTube: nạp sẵn các bài sắp nghe để YouTube tự chuyển bài và
+  // nút "bài sau" trên màn hình khóa chỉ cần nhảy trong chuỗi (iPhone chặn nạp
+  // video mới khi khóa màn). Đọc qua ref để luôn dùng thứ tự/chế độ lặp mới nhất.
+  const playbackOrderRef = useRef({ sort: queueSort, seed: queueRandomSeed, repeatMode })
+  playbackOrderRef.current = { sort: queueSort, seed: queueRandomSeed, repeatMode }
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    yt.setSequenceBuilder((track) => buildPlaybackSequence(queueRef.current, track, playbackOrderRef.current))
+    yt.setOnAdvance((track) => {
+      const q = queueRef.current
+      let i = track?.key ? q.findIndex((item) => item.key === track.key) : -1
+      if (i < 0 && track?.videoId) i = q.findIndex((item) => item.kind === 'video' && item.videoId === track.videoId)
+      if (i >= 0) { indexRef.current = i; setIndex(i) }
+    })
+  }, [yt.setSequenceBuilder, yt.setOnAdvance])
+  // Chỉ dựng lại chuỗi khi người dùng đổi chế độ lặp / cách sắp xếp (hàm ổn định,
+  // không chạy lại theo mỗi lần trạng thái trình phát thay đổi).
+  const refreshSequence = yt.refreshSequence
+  useEffect(() => { refreshSequence() }, [refreshSequence, repeatMode, queueSort, queueRandomSeed])
   useEffect(() => { yt.setOnError(onPlaybackError) }, [yt, onPlaybackError])
   useEffect(() => { if (yt.ready) yt.setVolume(ytVolume) }, [ytVolume, yt.ready, yt])
 

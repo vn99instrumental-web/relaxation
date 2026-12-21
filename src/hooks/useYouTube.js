@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
+import { sequenceContinuesAfter, sequencePositionOf, upcomingVideoIds } from '../lib/playbackSequence'
 
 // iOS chặn phát nhạc nền của web/YouTube ở mức hệ điều hành. Gọi playVideo()
 // khi trang đang ẩn (không do người dùng bấm) dễ bị iOS từ chối và sập luôn
@@ -58,6 +59,11 @@ export function useYouTube(mountId, enabled = true) {
   const onErrorRef = useRef(() => {})
   const errorHandledRef = useRef(false)
   const pendingTrackRef = useRef(null)
+  // Chuỗi phát nạp sẵn trong YouTube: { tracks, loop, position }. App cung cấp
+  // cách dựng chuỗi (theo thứ tự + chế độ lặp) và nhận báo khi YouTube tự chuyển bài.
+  const sequenceRef = useRef(null)
+  const sequenceBuilderRef = useRef(null)
+  const onAdvanceRef = useRef(() => {})
   // Giữ nhạc chạy nền: khi trình duyệt tự DỪNG lúc tab bị ẩn/khóa màn mà mình
   // vẫn muốn phát, thử phát lại (có giới hạn để tránh lặp vô hạn trên máy chặn).
   const intendedPlayingRef = useRef(false)
@@ -72,6 +78,50 @@ export function useYouTube(mountId, enabled = true) {
     return () => progressListenersRef.current.delete(listener)
   }, [])
   const getProgress = useCallback(() => progressRef.current, [])
+
+  // Nạp một bài: nếu bài đã nằm trong chuỗi đang nạp thì chỉ nhảy tới vị trí đó
+  // (playVideoAt) — iPhone cho phép kể cả khi khóa màn. Nếu không thì dựng chuỗi
+  // mới và nạp cả chuỗi (loadPlaylist/cuePlaylist). Không dựng được -> kiểu cũ.
+  const loadTrack = useCallback((player, track, autoplay, startSeconds = 0) => {
+    if (!player || !track) return false
+    const seq = sequenceRef.current
+    if (autoplay && !startSeconds && seq && track.kind === 'video' && typeof player.playVideoAt === 'function') {
+      const position = sequencePositionOf(seq, track)
+      if (position >= 0) {
+        seq.position = position
+        player.playVideoAt(position)
+        return true
+      }
+    }
+    const built = track.kind === 'video' ? sequenceBuilderRef.current?.(track) : null
+    const method = autoplay ? 'loadPlaylist' : 'cuePlaylist'
+    if (built?.tracks?.length && typeof player[method] === 'function') {
+      player[method](built.tracks.map((item) => item.videoId), built.index || 0, startSeconds || 0)
+      try { player.setLoop?.(Boolean(built.loop)) } catch { /* ignore */ }
+      sequenceRef.current = { tracks: built.tracks, loop: Boolean(built.loop), position: built.index || 0 }
+      return true
+    }
+    sequenceRef.current = null
+    try { player.setLoop?.(false) } catch { /* ignore */ }
+    return applyTrack(player, track, autoplay)
+  }, [])
+
+  // YouTube tự chuyển sang bài khác trong chuỗi -> cập nhật bài hiện tại và báo App.
+  const syncSequencePosition = useCallback(() => {
+    const seq = sequenceRef.current
+    const player = playerRef.current
+    if (!seq || !player || typeof player.getPlaylistIndex !== 'function') return
+    let position
+    try { position = player.getPlaylistIndex() } catch { return }
+    if (!Number.isInteger(position) || position < 0 || position >= seq.tracks.length || position === seq.position) return
+    seq.position = position
+    const track = seq.tracks[position]
+    errorHandledRef.current = false
+    currentRef.current = track
+    setCurrent(track)
+    setNowTitle(track.title || '')
+    onAdvanceRef.current(track)
+  }, [])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -92,10 +142,11 @@ export function useYouTube(mountId, enabled = true) {
           onReady: (event) => {
             setReady(true)
             const pending = pendingTrackRef.current
-            if (pending && applyTrack(event.target, pending.track, pending.autoplay)) pendingTrackRef.current = null
+            if (pending && loadTrack(event.target, pending.track, pending.autoplay)) pendingTrackRef.current = null
           },
           onStateChange: (e) => {
             const S = window.YT.PlayerState
+            if (e.data === S.PLAYING || e.data === S.BUFFERING || e.data === S.UNSTARTED) syncSequencePosition()
             if (e.data === S.PLAYING) {
               setPlaying(true)
               setBuffering(false)
@@ -120,6 +171,9 @@ export function useYouTube(mountId, enabled = true) {
             } else if (e.data === S.BUFFERING) {
               setBuffering(true)
             } else if (e.data === S.ENDED) {
+              // Còn bài trong chuỗi (hoặc đang lặp) -> để YouTube tự chuyển, KHÔNG
+              // để App nạp bài mới (iPhone chặn nạp video khi khóa màn).
+              if (sequenceContinuesAfter(sequenceRef.current)) return
               setPlaying(false)
               onEndedRef.current()
             }
@@ -140,7 +194,7 @@ export function useYouTube(mountId, enabled = true) {
       try { playerRef.current?.destroy() } catch { /* ignore */ }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, mountId, setProgress])
+  }, [enabled, mountId, setProgress, loadTrack, syncSequencePosition])
 
   // Ẩn/khóa màn: cho phép một loạt lần thử phát-lại mới. Quay lại tab mà vẫn
   // muốn phát nhưng đã bị dừng -> phát tiếp ngay.
@@ -168,8 +222,8 @@ export function useYouTube(mountId, enabled = true) {
     setCurrent(track)
     setNowTitle(track.title || '')
     setProgress(0, 0)
-    if (!applyTrack(p, track, true)) pendingTrackRef.current = { track, autoplay: true }
-  }, [setProgress])
+    if (!loadTrack(p, track, true)) pendingTrackRef.current = { track, autoplay: true }
+  }, [setProgress, loadTrack])
 
   useEffect(() => {
     if (!ready) return undefined
@@ -193,8 +247,8 @@ export function useYouTube(mountId, enabled = true) {
     setCurrent(track)
     setNowTitle(track.title || '')
     setProgress(0, 0)
-    if (!applyTrack(p, track, false)) pendingTrackRef.current = { track, autoplay: false }
-  }, [setProgress])
+    if (!loadTrack(p, track, false)) pendingTrackRef.current = { track, autoplay: false }
+  }, [setProgress, loadTrack])
 
   const play = useCallback(() => {
     intendedPlayingRef.current = true
@@ -238,6 +292,7 @@ export function useYouTube(mountId, enabled = true) {
     intendedPlayingRef.current = false
     clearTimeout(resumeTimerRef.current)
     try { playerRef.current?.stopVideo() } catch { /* ignore */ }
+    sequenceRef.current = null
     currentRef.current = null
     setCurrent(null)
     setNowTitle('')
@@ -247,13 +302,42 @@ export function useYouTube(mountId, enabled = true) {
   }, [setProgress])
 
   const setOnEnded = useCallback((fn) => { onEndedRef.current = fn }, [])
+  const setSequenceBuilder = useCallback((fn) => { sequenceBuilderRef.current = fn }, [])
+  const setOnAdvance = useCallback((fn) => { onAdvanceRef.current = fn || (() => {}) }, [])
+
+  // Đổi chế độ lặp / cách sắp xếp khi đang nghe: dựng lại chuỗi từ bài hiện tại.
+  // Thứ tự không đổi -> chỉ cập nhật lặp. Chỉ làm khi màn hình đang mở.
+  const refreshSequence = useCallback(() => {
+    const player = playerRef.current
+    const track = currentRef.current
+    const seq = sequenceRef.current
+    if (!player || !track || track.kind !== 'video') return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+    const built = sequenceBuilderRef.current?.(track)
+    if (!built?.tracks?.length) {
+      if (seq) { seq.loop = false; try { player.setLoop?.(false) } catch { /* ignore */ } }
+      return
+    }
+    const nextIds = built.tracks.map((item) => item.videoId)
+    if (seq && Boolean(seq.loop) === Boolean(built.loop) && upcomingVideoIds(seq).join('|') === nextIds.join('|')) return
+    let state
+    let startSeconds = 0
+    try { state = player.getPlayerState?.(); startSeconds = Number(player.getCurrentTime?.()) || 0 } catch { /* ignore */ }
+    const S = window.YT?.PlayerState
+    const wasPlaying = state === S?.PLAYING || state === S?.BUFFERING
+    sequenceRef.current = null
+    loadTrack(player, track, wasPlaying, startSeconds)
+    if (!wasPlaying) { try { player.seekTo?.(startSeconds, true) } catch { /* ignore */ } }
+  }, [loadTrack])
   const setOnError = useCallback((fn) => { onErrorRef.current = fn }, [])
 
   return useMemo(() => ({
     ready, playing, buffering, current, nowTitle, subscribeProgress, getProgress,
     playTrack, cueTrack, play, pause, toggle, stop, seekTo, setVolume, setOnEnded, setOnError,
+    setSequenceBuilder, setOnAdvance, refreshSequence,
   }), [ready, playing, buffering, current, nowTitle, subscribeProgress, getProgress,
-    playTrack, cueTrack, play, pause, toggle, stop, seekTo, setVolume, setOnEnded, setOnError])
+    playTrack, cueTrack, play, pause, toggle, stop, seekTo, setVolume, setOnEnded, setOnError,
+    setSequenceBuilder, setOnAdvance, refreshSequence])
 }
 
 export function useYouTubeProgress(yt) {
