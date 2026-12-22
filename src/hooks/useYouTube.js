@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { sequenceContinuesAfter, sequencePositionOf, upcomingVideoIds } from '../lib/playbackSequence'
+import { debugLog, startPlaybackDebug } from '../lib/playbackDebug'
 
 // iOS có thể chặn phát nhạc nền của web/YouTube. Khi bị tự dừng lúc khóa màn,
 // trên iOS chỉ thử phát lại ít lần (xem onStateChange PAUSED).
@@ -45,6 +46,7 @@ function applyTrack(player, track, autoplay) {
 // Quản lý 1 player YouTube ẩn + hàng chờ do mình tự điều khiển.
 // Mỗi track: { key, kind: 'video'|'playlist', videoId?, playlistId?, title }
 export function useYouTube(mountId, enabled = true) {
+  useEffect(() => { startPlaybackDebug(typeof location !== 'undefined' ? location.host : 'app') }, [])
   const playerRef = useRef(null)
   const [ready, setReady] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -145,6 +147,15 @@ export function useYouTube(mountId, enabled = true) {
           },
           onStateChange: (e) => {
             const S = window.YT.PlayerState
+            try {
+              debugLog('yt-state', {
+                s: e.data,
+                i: e.target?.getPlaylistIndex?.(),
+                vid: e.target?.getVideoData?.()?.video_id,
+                at: Math.round(Number(e.target?.getCurrentTime?.()) || 0),
+                want: intendedPlayingRef.current,
+              })
+            } catch { /* ignore */ }
             if (e.data === S.PLAYING || e.data === S.BUFFERING || e.data === S.UNSTARTED) syncSequencePosition()
             if (e.data === S.PLAYING) {
               setPlaying(true)
@@ -164,10 +175,12 @@ export function useYouTube(mountId, enabled = true) {
               const maxTries = IS_IOS ? 2 : 10
               if (hidden && intendedPlayingRef.current && resumeTriesRef.current < maxTries) {
                 resumeTriesRef.current += 1
+                debugLog('auto-resume-scheduled', resumeTriesRef.current)
                 clearTimeout(resumeTimerRef.current)
                 resumeTimerRef.current = setTimeout(() => {
                   if (!intendedPlayingRef.current) return
-                  try { playerRef.current?.playVideo() } catch { /* ignore */ }
+                  debugLog('auto-resume-call', resumeTriesRef.current)
+                  try { playerRef.current?.playVideo() } catch (err) { debugLog('auto-resume-error', String(err)) }
                 }, IS_IOS ? 1000 : 350)
               }
             } else if (e.data === S.BUFFERING) {
@@ -181,6 +194,7 @@ export function useYouTube(mountId, enabled = true) {
             }
           },
           onError: (e) => {
+            debugLog('yt-error', e?.data)
             // YouTube có thể phát nhiều sự kiện lỗi liên tiếp cho cùng một link.
             if (errorHandledRef.current) return
             errorHandledRef.current = true
@@ -203,6 +217,12 @@ export function useYouTube(mountId, enabled = true) {
   useEffect(() => {
     const onVis = () => {
       resumeTriesRef.current = 0
+      if (document.visibilityState !== 'visible') {
+        // Ghi trạng thái trình phát vài lần ngay sau khi khóa màn.
+        ;[300, 1000, 2000, 4000, 8000].forEach((ms) => setTimeout(() => {
+          try { debugLog('hidden-sample', { ms, s: playerRef.current?.getPlayerState?.(), want: intendedPlayingRef.current }) } catch { /* ignore */ }
+        }, ms))
+      }
       if (document.visibilityState === 'visible' && intendedPlayingRef.current) {
         try {
           const S = window.YT?.PlayerState
@@ -217,6 +237,7 @@ export function useYouTube(mountId, enabled = true) {
   const playTrack = useCallback((track) => {
     const p = playerRef.current
     if (!track) return
+    debugLog('cmd', { playTrack: track.videoId || track.playlistId, inSeq: Boolean(sequenceRef.current && sequencePositionOf(sequenceRef.current, track) >= 0) })
     errorHandledRef.current = false
     intendedPlayingRef.current = true
     resumeTriesRef.current = 0
@@ -253,11 +274,13 @@ export function useYouTube(mountId, enabled = true) {
   }, [setProgress, loadTrack])
 
   const play = useCallback(() => {
+    debugLog('cmd', 'play')
     intendedPlayingRef.current = true
     resumeTriesRef.current = 0
     try { playerRef.current?.playVideo() } catch { /* ignore */ }
   }, [])
   const pause = useCallback(() => {
+    debugLog('cmd', 'pause')
     intendedPlayingRef.current = false
     clearTimeout(resumeTimerRef.current)
     try { playerRef.current?.pauseVideo() } catch { /* ignore */ }
@@ -266,6 +289,7 @@ export function useYouTube(mountId, enabled = true) {
     const p = playerRef.current
     if (!p) return
     const S = window.YT.PlayerState
+    debugLog('cmd', 'toggle')
     if (p.getPlayerState() === S.PLAYING) {
       intendedPlayingRef.current = false
       clearTimeout(resumeTimerRef.current)
@@ -291,6 +315,7 @@ export function useYouTube(mountId, enabled = true) {
   }, [setProgress])
 
   const stop = useCallback(() => {
+    debugLog('cmd', 'stop')
     intendedPlayingRef.current = false
     clearTimeout(resumeTimerRef.current)
     try { playerRef.current?.stopVideo() } catch { /* ignore */ }
