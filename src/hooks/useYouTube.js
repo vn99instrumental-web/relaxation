@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { sequenceContinuesAfter, sequencePositionOf, upcomingVideoIds } from '../lib/playbackSequence'
 
-// iOS chặn phát nhạc nền của web/YouTube ở mức hệ điều hành. Gọi playVideo()
-// khi trang đang ẩn (không do người dùng bấm) dễ bị iOS từ chối và sập luôn
-// phiên audio -> KHÔNG tự-phát-lại-khi-ẩn trên iOS (chỉ làm ở Android...).
+// iOS có thể chặn phát nhạc nền của web/YouTube. Khi bị tự dừng lúc khóa màn,
+// trên iOS chỉ thử phát lại ít lần (xem onStateChange PAUSED).
 const IS_IOS = (() => {
   try {
     const ua = navigator.userAgent || ''
@@ -158,15 +157,18 @@ export function useYouTube(mountId, enabled = true) {
               } catch { /* ignore */ }
             } else if (e.data === S.PAUSED) {
               setPlaying(false)
-              // Bị trình duyệt tự dừng khi tab ẩn/khóa màn -> thử phát tiếp.
-              // Bỏ qua trên iOS (playVideo lúc ẩn dễ làm sập phiên audio nền).
+              // Bị tự dừng khi tab ẩn/khóa màn (người dùng không bấm dừng) -> thử
+              // phát tiếp. iPhone: chỉ thử 2 lần, cách 1 giây, để không đánh nhau
+              // với hệ điều hành nếu nó thật sự chặn phát nền.
               const hidden = typeof document !== 'undefined' && document.visibilityState !== 'visible'
-              if (!IS_IOS && hidden && intendedPlayingRef.current && resumeTriesRef.current < 10) {
+              const maxTries = IS_IOS ? 2 : 10
+              if (hidden && intendedPlayingRef.current && resumeTriesRef.current < maxTries) {
                 resumeTriesRef.current += 1
                 clearTimeout(resumeTimerRef.current)
                 resumeTimerRef.current = setTimeout(() => {
+                  if (!intendedPlayingRef.current) return
                   try { playerRef.current?.playVideo() } catch { /* ignore */ }
-                }, 350)
+                }, IS_IOS ? 1000 : 350)
               }
             } else if (e.data === S.BUFFERING) {
               setBuffering(true)
