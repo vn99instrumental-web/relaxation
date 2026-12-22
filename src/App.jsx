@@ -26,7 +26,7 @@ import { SUPABASE_DEFAULTS } from './lib/supabaseDefaults'
 import { applyVideoTitles, collectPlaylistVideoIds } from './lib/playlistTitleSync'
 import { adjacentQueueIndex, isLastInQueueOrder, queueIndexesBySort, sortTracksNewest, trackAddedTime } from './lib/playlistSort'
 import { buildPlaybackSequence } from './lib/playbackSequence'
-import { clearLockScreenActions, nextPositionState, registerLockScreenActions } from './lib/mediaSession'
+import { clearLockScreenActions, registerLockScreenActions } from './lib/mediaSession'
 import { isPhoneLikeDevice } from './lib/device'
 
 // Tải LeafEngine (Three.js) theo yêu cầu — không nằm trong gói khởi động, nên
@@ -984,29 +984,14 @@ export default function App() {
         })
       }
       navigator.mediaSession.playbackState = yt.playing ? 'playing' : 'paused'
+      const { currentTime, duration } = yt.getProgress()
+      if (duration > 0) navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(Math.max(0, currentTime || 0), duration),
+      })
     } catch { /* ignore */ }
   }, [currentQueueTrack, activePlaylistName, yt.nowTitle, yt.playing, yt])
-  // Thanh tiến trình trên màn hình khóa (kéo để tua tới đoạn muốn nghe): báo độ
-  // dài + vị trí ngay khi biết được, và báo lại khi đổi bài, phát/dừng hoặc vừa tua.
-  const { subscribeProgress: subscribeYtProgress, getProgress: getYtProgress } = yt
-  const ytPlayingNow = yt.playing
-  const ytTrackId = yt.current?.key || yt.current?.videoId || ''
-  const lastPositionRef = useRef(null)
-  useEffect(() => {
-    const session = typeof navigator !== 'undefined' ? navigator.mediaSession : null
-    if (!session || typeof session.setPositionState !== 'function') return undefined
-    const report = () => {
-      const { currentTime, duration } = getYtProgress()
-      const next = nextPositionState(lastPositionRef.current, { trackId: ytTrackId, currentTime, duration, playing: ytPlayingNow })
-      if (!next) return
-      try {
-        session.setPositionState({ duration: next.duration, playbackRate: 1, position: next.position })
-        lastPositionRef.current = next
-      } catch { /* ignore */ }
-    }
-    report()
-    return subscribeYtProgress(report)
-  }, [subscribeYtProgress, getYtProgress, ytPlayingNow, ytTrackId])
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
     const register = () => {
@@ -1015,12 +1000,8 @@ export default function App() {
         pause: () => ytLiveRef.current.pause(),
         previoustrack: () => mediaControlsRef.current.onPrev(),
         nexttrack: () => mediaControlsRef.current.onNext(),
-        // Kéo thanh tiến trình trên màn hình khóa -> tua tới đúng giây đó.
         seekto: (details) => {
-          const target = Number(details?.seekTime)
-          if (!Number.isFinite(target)) return
-          const { duration } = ytLiveRef.current.getProgress()
-          ytLiveRef.current.seekTo(duration > 0 ? Math.min(Math.max(0, target), duration) : Math.max(0, target))
+          if (Number.isFinite(details.seekTime)) ytLiveRef.current.seekTo(details.seekTime)
         },
       })
     }
