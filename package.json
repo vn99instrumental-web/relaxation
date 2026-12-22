@@ -10,7 +10,10 @@
     "prebuild": "node scripts/build-header-asset.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "dev:music": "vite --config music-app/vite.config.js",
+    "build:music": "vite build --config music-app/vite.config.js",
+    "preview:music": "vite preview --config music-app/vite.config.js"
   },
   "dependencies": {
     "@react-three/fiber": "^8.18.0",
