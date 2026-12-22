@@ -227,7 +227,7 @@ export default function MusicApp() {
     setSourceId(playlist.id)
     let i = track ? q.findIndex((item) => (track.recordId ? item.recordId === track.recordId : sameTrack(item, track))) : -1
     if (i < 0) { const { sort: s, seed: sd } = optionsRef.current; i = queueIndexesBySort(q, s, sd)[0] }
-    ytRef.current.resetSequence()
+    ytRef.current.resetSequence?.()
     playAt(i)
     setTab('now')
   }, [playAt])

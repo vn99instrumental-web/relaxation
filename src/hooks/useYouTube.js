@@ -304,9 +304,6 @@ export function useYouTube(mountId, enabled = true) {
   const setOnEnded = useCallback((fn) => { onEndedRef.current = fn }, [])
   const setSequenceBuilder = useCallback((fn) => { sequenceBuilderRef.current = fn }, [])
   const setOnAdvance = useCallback((fn) => { onAdvanceRef.current = fn || (() => {}) }, [])
-  // Bỏ chuỗi đang nạp (khi người dùng chủ động đổi sang playlist khác) để lần
-  // phát tới nạp chuỗi mới, không nhảy nhầm vào chuỗi cũ có cùng video.
-  const resetSequence = useCallback(() => { sequenceRef.current = null }, [])
 
   // Đổi chế độ lặp / cách sắp xếp khi đang nghe: dựng lại chuỗi từ bài hiện tại.
   // Thứ tự không đổi -> chỉ cập nhật lặp. Chỉ làm khi màn hình đang mở.
@@ -337,10 +334,10 @@ export function useYouTube(mountId, enabled = true) {
   return useMemo(() => ({
     ready, playing, buffering, current, nowTitle, subscribeProgress, getProgress,
     playTrack, cueTrack, play, pause, toggle, stop, seekTo, setVolume, setOnEnded, setOnError,
-    setSequenceBuilder, setOnAdvance, refreshSequence, resetSequence,
+    setSequenceBuilder, setOnAdvance, refreshSequence,
   }), [ready, playing, buffering, current, nowTitle, subscribeProgress, getProgress,
     playTrack, cueTrack, play, pause, toggle, stop, seekTo, setVolume, setOnEnded, setOnError,
-    setSequenceBuilder, setOnAdvance, refreshSequence, resetSequence])
+    setSequenceBuilder, setOnAdvance, refreshSequence])
 }
 
 export function useYouTubeProgress(yt) {

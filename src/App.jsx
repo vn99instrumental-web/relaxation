@@ -597,7 +597,6 @@ export default function App() {
       if ((mode !== 'append' || q.length === 0) && nq[0]) {
         indexRef.current = 0
         setIndex(0)
-        yt.resetSequence()
         setTimeout(() => yt.playTrack(nq[0]), 0)
       }
       return nq
