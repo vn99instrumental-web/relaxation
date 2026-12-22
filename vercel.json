@@ -1,0 +1,27 @@
+{
+  "routes": [
+    {
+      "src": "^/$",
+      "has": [
+        {
+          "type": "host",
+          "value": "duoi-tan-thong-nghe-nhac.vercel.app"
+        }
+      ],
+      "dest": "/nghe-nhac/index.html"
+    },
+    {
+      "src": "^/(?!nghe-nhac/)(.+)$",
+      "has": [
+        {
+          "type": "host",
+          "value": "duoi-tan-thong-nghe-nhac.vercel.app"
+        }
+      ],
+      "dest": "/nghe-nhac/$1"
+    },
+    {
+      "handle": "filesystem"
+    }
+  ]
+}

@@ -15,4 +15,3 @@ pnpm-debug.log*
 .env*
 supabase/.temp/
 supabase/remote-schema.sql
-dist-music
