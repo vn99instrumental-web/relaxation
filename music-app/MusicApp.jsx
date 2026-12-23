@@ -8,6 +8,7 @@ import { buildPlaybackSequence } from '../src/lib/playbackSequence'
 import { clearLockScreenActions, registerLockScreenActions } from '../src/lib/mediaSession'
 import { IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconRepeatOne } from '../src/components/icons'
 import { usePlaylistsRoom } from './usePlaylistsRoom'
+import { debugLog, startPlaybackDebug } from './playbackDebug'
 import backgroundUrl from '../public/scenes/morning.jpg'
 
 // "Dưới Tán Thông · Nghe nhạc": chỉ nghe nhạc + quản lý playlist (dùng chung
@@ -56,6 +57,7 @@ function withTimeout(promise, ms) {
 
 export default function MusicApp() {
   const yt = useYouTube('yt-frame', true)
+  useEffect(() => { startPlaybackDebug() }, [])
   const progress = useYouTubeProgress(yt)
   const room = usePlaylistsRoom(SUPABASE_DEFAULTS)
 
@@ -104,6 +106,7 @@ export default function MusicApp() {
     if (!track) return
     indexRef.current = i
     setIndex(i)
+    debugLog('play-at', { i, vid: track.videoId, list: Boolean(track.playlistId) })
     ytRef.current.playTrack(track)
   }, [])
 
@@ -117,7 +120,10 @@ export default function MusicApp() {
   useEffect(() => {
     yt.setSequenceBuilder((track) => {
       const { sort: s, seed: sd, repeat: r } = optionsRef.current
-      return buildPlaybackSequence(queueRef.current, track, { sort: s, seed: sd, repeatMode: r })
+      const built = buildPlaybackSequence(queueRef.current, track, { sort: s, seed: sd, repeatMode: r })
+      // Có danh sách -> YouTube nạp cả danh sách; null -> chỉ nạp 1 bài lẻ.
+      debugLog('sequence', built ? { n: built.tracks.length, loop: built.loop, repeat: r } : { n: 0, repeat: r, queue: queueRef.current.length })
+      return built
     })
     yt.setOnAdvance((track) => {
       const i = findQueueIndex(queueRef.current, track)
@@ -127,6 +133,10 @@ export default function MusicApp() {
 
   const refreshSequence = yt.refreshSequence
   useEffect(() => { refreshSequence() }, [refreshSequence, sort, seed, repeat])
+
+  useEffect(() => {
+    debugLog('state', { playing: yt.playing, buffering: yt.buffering, vid: yt.current?.videoId })
+  }, [yt.playing, yt.buffering, yt.current])
 
   const errorRunRef = useRef(0)
   useEffect(() => { if (yt.playing) errorRunRef.current = 0 }, [yt.playing])
@@ -151,18 +161,11 @@ export default function MusicApp() {
     })
   }, [yt.setOnEnded, yt.setOnError, playAt, step]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mở lại trang: nạp sẵn bài đang dở để bấm phát là nghe ngay.
-  const cuedRef = useRef(false)
-  useEffect(() => {
-    if (!yt.ready || cuedRef.current || yt.current) return
-    const track = queueRef.current[indexRef.current]
-    if (!track) return
-    cuedRef.current = true
-    yt.cueTrack(track)
-  }, [yt.ready, yt.current]) // eslint-disable-line react-hooks/exhaustive-deps
-
+  // Bắt đầu phát giống hệt app chính: chỉ nạp nhạc khi người dùng bấm, nạp cả
+  // danh sách và phát ngay (không nạp sẵn ở trạng thái chờ khi mở trang).
   const togglePlay = useCallback(() => {
     const player = ytRef.current
+    debugLog('toggle', { hasCurrent: Boolean(player.current), playing: player.playing })
     if (player.current) { player.toggle(); return }
     const q = queueRef.current
     if (!q.length) { setTab('add'); return }
@@ -265,10 +268,10 @@ export default function MusicApp() {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return undefined
     const register = () => {
       registerLockScreenActions(navigator.mediaSession, {
-        play: () => (ytRef.current.current ? ytRef.current.play() : togglePlayRef.current()),
-        pause: () => ytRef.current.pause(),
-        previoustrack: () => stepRef.current('previous'),
-        nexttrack: () => stepRef.current('next'),
+        play: () => { debugLog('lock-action', 'play'); return ytRef.current.current ? ytRef.current.play() : togglePlayRef.current() },
+        pause: () => { debugLog('lock-action', 'pause'); ytRef.current.pause() },
+        previoustrack: () => { debugLog('lock-action', 'previoustrack'); stepRef.current('previous') },
+        nexttrack: () => { debugLog('lock-action', 'nexttrack'); stepRef.current('next') },
         seekto: (details) => {
           if (Number.isFinite(details.seekTime)) ytRef.current.seekTo(details.seekTime)
         },
