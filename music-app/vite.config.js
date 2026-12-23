@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 // App "chỉ nghe nhạc": build từ thư mục music-app/ vào dist/nghe-nhac/ (cùng lần
 // deploy với app chính), dùng chung code trình phát (src/hooks, src/lib).
-// Tên miền duoi-tan-thong-nghe-nhac.vercel.app được vercel.json đưa vào đây.
+// Tên miền dalatmusic.vercel.app được vercel.json đưa vào đây (link cũ
+// duoi-tan-thong-nghe-nhac.vercel.app tự chuyển sang).
 const root = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
